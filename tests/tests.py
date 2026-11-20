@@ -3,8 +3,11 @@ import os
 import shutil
 import unittest
 import uuid
+from base64 import b64encode
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from io import BytesIO
+from lxml.builder import E
 from pathlib import Path
 
 from pykeepass import PyKeePass, icons
@@ -1416,6 +1419,29 @@ class KDBXTests(unittest.TestCase):
             PyKeePass(filename_out, transformed_key=kp.transformed_key)
 
             os.remove(filename_out)
+
+
+    def test_save31_headerhash(self):
+        """Saving a (3, 1) database with a Meta/HeaderHash element should regenerate it
+        issue 436
+        """
+        name, keyfile = 'test3.kdbx', 'test3.key'
+
+        filename_out = base_dir / (name + '.out')
+        shutil.copy(base_dir / name, filename_out)
+
+        # create a Meta/HeaderHash element and save to fill it in
+        kp = PyKeePass(filename_out, 'password', base_dir / keyfile)
+        kp.tree.find('Meta').append(E.HeaderHash())
+        kp.save()
+
+        # verify HeaderHash matches header sha256
+        kp = PyKeePass(filename_out, 'password', base_dir / keyfile)
+        self.assertEqual(
+            kp.tree.find('Meta/HeaderHash').text,
+            b64encode(sha256(kp.kdbx.header.data).digest()).decode()
+        )
+
 
     def test_open_error(self):
 

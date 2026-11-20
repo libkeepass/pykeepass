@@ -1,6 +1,7 @@
 # Evan Widloski - 2018-04-11
 # keepass decrypt experimentation
 
+from base64 import b64encode
 import hashlib
 
 from construct import (
@@ -55,6 +56,7 @@ kdf_uuids = {
 def compute_transformed(context):
     """Compute transformed key for opening database"""
 
+    # accept a precomputed/cached key
     if context._._.transformed_key is not None:
         transformed_key = context._._.transformed_key
     else:
@@ -153,6 +155,19 @@ PayloadBlocks = RepeatUntil(
 
 # -------------------- Payload Decryption/Decompression --------------------
 
+class HeaderHashedXML(XML):
+    """Bytes <---> lxml etree
+
+    KDBX3 XML has Meta/HeaderHash which should match the binary header
+    """
+
+    def _encode(self, tree, con, path):
+        # checksum of binary header in XML
+        hh = tree.find('Meta/HeaderHash')
+        if hh is not None:
+            hh.text = b64encode(hashlib.sha256(con._root.header.data).digest()).decode()
+        return super()._encode(tree, con, path)
+
 
 # Compressed Bytes <---> Stream Start Bytes, Decompressed XML
 UnpackedPayload = Reparsed(
@@ -167,7 +182,7 @@ UnpackedPayload = Reparsed(
         "xml" / Unprotect(
             this._._.header.value.dynamic_header.protected_stream_id.data,
             this._._.header.value.dynamic_header.protected_stream_key.data,
-            XML(
+            HeaderHashedXML(
                 IfThenElse(
                     this._._.header.value.dynamic_header.compression_flags.data.compression,
                     Decompressed(Concatenated(PayloadBlocks)),
