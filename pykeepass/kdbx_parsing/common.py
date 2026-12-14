@@ -104,15 +104,46 @@ CompressionFlags = BitsSwapped(
 
 
 # -------------------- Key Computation --------------------
+
+# zero blocks passed to the cipher per call in aes_kdf (256 KiB)
+CHUNK_BLOCKS = 2 ** 14
+
+
 def aes_kdf(key, rounds, key_composite):
-    """Set up a context for AES128-ECB encryption to find transformed_key"""
+    """Find transformed_key: encrypt each 16-byte block of key_composite
+    `rounds` times with AES-256 under the 32-byte transform seed, then hash.
 
-    cipher = AES.new(key, AES.MODE_ECB)
+    AES-CBC over all-zero plaintext computes C_i = E(0 xor C_(i-1)) =
+    E(C_(i-1)), so with a block as the IV, the last ciphertext block of
+    `rounds` zero blocks is that block encrypted `rounds` times.  This runs
+    the rounds inside pycryptodome instead of one Python call per round;
+    kdbxweb computes AES-KDF the same way.
 
-    # get the number of rounds from the header and transform the key_composite
-    transformed_key = key_composite
-    for _ in range(0, rounds):
-        transformed_key = cipher.encrypt(transformed_key)
+    Args:
+        key (`bytes`): transform seed (KDBX3 TransformSeed, KDBX4 'S')
+        rounds (`int`): number of rounds (KDBX3 TransformRounds, KDBX4 'R')
+        key_composite (`bytes`): composite key, a multiple of 16 bytes
+
+    Returns:
+        `bytes`: SHA-256 of the transformed composite key
+    """
+
+    if rounds < 0:
+        raise ValueError('AES-KDF rounds must not be negative')
+
+    zeros = bytes(16 * min(rounds, CHUNK_BLOCKS))
+    transformed_key = b''
+    for i in range(0, len(key_composite), 16):
+        block = key_composite[i:i + 16]
+        # a CBC object carries its chaining value from one encrypt() call
+        # to the next, so the zeros can be fed in chunks
+        cipher = AES.new(key, AES.MODE_CBC, iv=block)
+        left = rounds
+        while left:
+            n = min(left, CHUNK_BLOCKS)
+            block = cipher.encrypt(zeros[:16 * n])[-16:]
+            left -= n
+        transformed_key += block
 
     return hashlib.sha256(transformed_key).digest()
 

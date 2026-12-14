@@ -41,4 +41,4 @@ jobs:
 
       - name: Run tests
         run: |
-          python -m unittest tests.tests
+          python -m unittest tests.tests tests.test_aes_kdf
