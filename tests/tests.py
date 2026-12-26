@@ -152,8 +152,10 @@ class EntryFindTests3(KDBX3Tests):
         results = self.kp.find_entries(otp='OTPSECRETT', regex=True)
         self.assertEqual(len(results), 1)
         self.assertEqual('foobar_entry', results[0].title)
-        import pyotp
-        self.assertEqual(len(pyotp.parse_uri(results[0].otp).now()), 6)
+        self.assertEqual(
+            results[0].otp,
+            'otpauth://totp/foobar_entry:foobar?secret=OTPSECRETT&period=30&digits=6&issuer=foobar_entry'
+        )
 
     def test_find_entries(self):
         results = self.kp.find_entries(title='Root_entry', regex=True)
